@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: Reservation and Booking Orchestration
+  version: "1.0"
+  description: >
+    Thin HTTP façade over src/reservation. Acceptance is the Python contract
+    in docs/INTERFACE.md; this API is optional and must not contain business rules.
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /rooms/search:
+    get:
+      summary: Search available rooms (AC-1)
+      parameters:
+        - { name: location, in: query, required: true, schema: { type: string } }
+        - { name: check_in, in: query, required: true, schema: { type: string, format: date } }
+        - { name: check_out, in: query, required: true, schema: { type: string, format: date } }
+        - { name: guests, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Room catalog records that are free for the full stay }
+        "400": { description: Invalid date range }
+  /flights/search:
+    get:
+      summary: Search flights (AC-1)
+      parameters:
+        - { name: origin, in: query, required: true, schema: { type: string } }
+        - { name: destination, in: query, required: true, schema: { type: string } }
+        - { name: on, in: query, required: true, schema: { type: string, format: date } }
+        - { name: seats, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Flights with enough seats on that date }
+  /quotes:
+    get:
+      summary: Quote a stay (AC-2)
+      parameters:
+        - { name: room_id, in: query, required: true, schema: { type: string } }
+        - { name: check_in, in: query, required: true, schema: { type: string, format: date } }
+        - { name: check_out, in: query, required: true, schema: { type: string, format: date } }
+        - { name: tier, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Quote with total and four-step breakdown }
+  /stays:
+    post:
+      summary: Orchestrated book_stay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [location, check_in, check_out, guests, guest_id]
+              properties:
+                location: { type: string }
+                check_in: { type: string, format: date }
+                check_out: { type: string, format: date }
+                guests: { type: integer }
+                guest_id: { type: string }
+                approved_by: { type: string }
+      responses:
+        "200":
+          description: status no_availability | awaiting_approval | confirmed
+  /bookings/{booking_id}/confirm:
+    post:
+      summary: Confirm a PENDING hold (requires approved_by)
+      parameters:
+        - { name: booking_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approved_by]
+              properties:
+                approved_by: { type: string }
+      responses:
+        "200": { description: CONFIRMED booking }
+        "400": { description: ApprovalRequired or InvalidTransition }
+  /bookings/{booking_id}/cancel:
+    post:
+      summary: Cancel; refund once if CONFIRMED (requires approved_by for refund)
+      parameters:
+        - { name: booking_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approved_by: { type: string }
+      responses:
+        "200": { description: CANCELLED booking }
+  /holds/expire:
+    post:
+      summary: Cancel expired PENDING holds (AC-5)
+      responses:
+        "200": { description: List of cancelled booking_id values }
