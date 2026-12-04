@@ -45,3 +45,22 @@ def test_ac1_flights_respect_seats(store, clock):
         for f in search_flights(store, "MIA", "JFK", D(2026, 12, 20), 1, clock.now())
     ] == ["FL-1001"]
     assert search_flights(store, "LHR", "MIA", D(2026, 12, 27), 1, clock.now()) == []
+
+
+def test_search_rooms_rejects_inverted_range(store, clock):
+    from reservation.search import search_rooms
+
+    with pytest.raises(ValueError):
+        search_rooms(store, "Miami, FL", D(2026, 12, 25), D(2026, 12, 21), 1, clock.now())
+
+
+def test_search_rooms_unknown_location_empty(store, clock):
+    from reservation.search import search_rooms
+
+    assert search_rooms(store, "Nowhere, XX", D(2026, 12, 21), D(2026, 12, 24), 1, clock.now()) == []
+
+
+def test_search_flights_insufficient_seats(store, clock):
+    from reservation.search import search_flights
+
+    assert search_flights(store, "MIA", "JFK", D(2026, 12, 20), 100, clock.now()) == []

@@ -116,3 +116,48 @@ def test_gov_every_transition_audited(svc):
     trail = [(e["from"], e["to"]) for e in svc.audit.entries if e["booking_id"] == b.booking_id]
     assert trail == [(None, "PENDING"), ("PENDING", "CONFIRMED"), ("CONFIRMED", "CANCELLED")]
     assert all(e["actor"] for e in svc.audit.entries)
+
+
+def test_hold_rejects_invalid_range(svc):
+    with pytest.raises(ValueError):
+        svc.hold("room", "R-LON-101", "G-003", D(2026, 12, 24), D(2026, 12, 24))
+
+
+def test_cancel_pending_does_not_refund(svc):
+    b = svc.hold("room", "R-LON-101", "G-003", D(2026, 12, 21), D(2026, 12, 22))
+    c = svc.cancel(b.booking_id, approved_by=None)
+    assert c.status == "CANCELLED"
+    assert c.refund_id is None
+    assert [op for op, bid in svc.payment.calls if bid == b.booking_id].count("refund") == 0
+
+
+def test_confirm_unknown_booking_not_found(svc):
+    from reservation.errors import NotFound
+
+    with pytest.raises(NotFound):
+        svc.confirm("B-9999", approved_by="duty.manager")
+
+
+def test_expire_holds_cancels_seed_expired_pending(store, svc):
+    cancelled = svc.expire_holds()
+    assert "B-0002" in cancelled
+    assert store.get("bookings", "B-0002")["status"] == "CANCELLED"
+    assert "B-0002" not in svc.expire_holds()
+
+
+def test_confirm_twice_is_invalid_transition(svc):
+    from reservation.errors import InvalidTransition
+
+    b = svc.hold("room", "R-LON-104", "G-004", D(2026, 12, 21), D(2026, 12, 22))
+    svc.confirm(b.booking_id, approved_by="duty.manager")
+    with pytest.raises(InvalidTransition):
+        svc.confirm(b.booking_id, approved_by="duty.manager")
+
+
+def test_expire_holds_audit_actor_is_system(svc, clock):
+    b = svc.hold("room", "R-NYC-105", "G-002", D(2027, 1, 5), D(2027, 1, 7))
+    clock.advance(minutes=15, seconds=1)
+    assert b.booking_id in svc.expire_holds()
+    entry = [e for e in svc.audit.entries if e["booking_id"] == b.booking_id][-1]
+    assert entry["from"] == "PENDING" and entry["to"] == "CANCELLED"
+    assert entry["actor"] == "system"
